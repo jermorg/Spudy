@@ -7,7 +7,7 @@ export function renderWebhooks(webhooks = {}, webhookNames = {}, onReload) {
 
     const keys = Object.keys(webhooks);
     if (!keys.length) {
-        tbody.innerHTML = `<tr><td colspan="3" class="p-6 text-center text-gray-500 text-xs">No webhooks added yet</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="3" class="px-4 py-12 text-center text-xs text-[var(--faint)]">No webhooks added yet</td></tr>`;
         return;
     }
 
@@ -16,12 +16,14 @@ export function renderWebhooks(webhooks = {}, webhookNames = {}, onReload) {
             const name = webhookNames[key] || key;
             const url = webhooks[key];
             return `
-        <tr class="hover:bg-gray-800/20 transition-colors">
-          <td class="py-3 px-4 font-medium text-white">${escapeHtml(name)}</td>
-          <td class="py-3 px-4 font-mono text-gray-500 truncate max-w-xs" title="${escapeHtml(url)}">${escapeHtml(url)}</td>
-          <td class="py-3 px-4 text-right space-x-3 whitespace-nowrap">
-            <button type="button" data-test-wh="${escapeHtml(key)}" class="text-blue-400 hover:text-blue-300 transition-colors text-[11px] cursor-pointer font-medium">Test</button>
-            <button type="button" data-del-wh="${escapeHtml(key)}" data-wh-name="${escapeHtml(name)}" class="text-gray-500 hover:text-rose-400 transition-colors text-[11px] cursor-pointer font-medium">Delete</button>
+        <tr class="transition-colors hover:bg-white/[0.02]">
+          <td class="px-4 py-3.5 text-xs font-medium text-[var(--text)]">${escapeHtml(name)}</td>
+          <td class="max-w-xs truncate px-4 py-3.5 font-mono text-[11px] text-[var(--faint)]" title="${escapeHtml(url)}">${escapeHtml(url)}</td>
+          <td class="whitespace-nowrap px-4 py-3.5 text-right">
+            <div class="inline-flex items-center gap-1.5">
+              <button type="button" data-test-wh="${escapeHtml(key)}" class="rounded-lg border border-[#a4a3f2]/20 bg-[#a4a3f2]/[0.08] px-2.5 py-1 text-[10px] font-medium text-[#c7c9f7] transition hover:bg-[#a4a3f2]/15 hover:text-white disabled:cursor-wait disabled:opacity-60 cursor-pointer">Test</button>
+              <button type="button" data-del-wh="${escapeHtml(key)}" data-wh-name="${escapeHtml(name)}" class="rounded-lg px-2.5 py-1 text-[10px] font-medium text-[var(--muted)] transition hover:bg-rose-400/10 hover:text-rose-200 cursor-pointer">Delete</button>
+            </div>
           </td>
         </tr>
       `;
@@ -72,11 +74,13 @@ export function initWebhooksForm(onReload) {
         e.preventDefault();
         const nameInput = document.getElementById('wh-name');
         const urlInput = document.getElementById('wh-url');
+        const submitBtn = form.querySelector('button[type="submit"]');
         const name = nameInput.value.trim();
         const url = urlInput.value.trim();
 
         if (!name || !url) return;
 
+        if (submitBtn) submitBtn.disabled = true;
         try {
             await api.addWebhook({ name, url });
             form.reset();
@@ -84,6 +88,8 @@ export function initWebhooksForm(onReload) {
             await onReload();
         } catch (err) {
             showToast(err.message, 'error');
+        } finally {
+            if (submitBtn) submitBtn.disabled = false;
         }
     });
 }

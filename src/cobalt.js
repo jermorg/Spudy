@@ -27,9 +27,12 @@ async function downloadAsBuffer(url) {
 
 async function downloadViaCobalt(url) {
     const cobaltUrl = resolveCobaltUrl();
-    if (!cobaltUrl) return null;
+    if (!cobaltUrl) {
+        return { ok: false, error: 'Cobalt API URL is not configured' };
+    }
 
     const retryDelays = [0, 0, 3000, 5000];
+    let lastError = 'Cobalt download failed';
 
     for (let attempt = 0; attempt < retryDelays.length; attempt++) {
         if (retryDelays[attempt] > 0) {
@@ -47,18 +50,23 @@ async function downloadViaCobalt(url) {
             );
 
             if (data?.status === 'error' && data?.error?.code === 'error.api.fetch.fail') {
-                if (attempt === retryDelays.length - 1) return null;
+                lastError = `Cobalt could not fetch media (${data.error.code})`;
+                if (attempt === retryDelays.length - 1) {
+                    return { ok: false, error: lastError };
+                }
                 continue;
             }
 
             if (!['redirect', 'tunnel', 'picker'].includes(data?.status)) {
+                const code = data?.error?.code ? ` (${data.error.code})` : '';
+                const error = `Unexpected Cobalt status: ${data?.status || 'unknown'}${code}`;
                 console.error('[COBALT][❌] Unexpected status:', data);
-                return null;
+                return { ok: false, error };
             }
 
             if (data.status === 'redirect' || data.status === 'tunnel') {
                 const videoBuffer = await downloadAsBuffer(data.url);
-                return [{ attachment: videoBuffer, name: data.filename || 'video.mp4' }];
+                return { ok: true, files: [{ attachment: videoBuffer, name: data.filename || 'video.mp4' }] };
             }
 
             const files = [];
@@ -82,14 +90,21 @@ async function downloadViaCobalt(url) {
                     });
             }
 
-            return files.length > 0 ? files : null;
+            if (files.length === 0) {
+                return { ok: false, error: 'Cobalt returned no downloadable media' };
+            }
+
+            return { ok: true, files };
         } catch (err) {
+            lastError = `Cobalt request failed: ${err.code || err.message}`;
             console.error(`[COBALT][❌] Attempt ${attempt + 1} error:`, err.message);
-            if (attempt === retryDelays.length - 1) return null;
+            if (attempt === retryDelays.length - 1) {
+                return { ok: false, error: lastError };
+            }
         }
     }
 
-    return null;
+    return { ok: false, error: lastError };
 }
 
 module.exports = { downloadViaCobalt };

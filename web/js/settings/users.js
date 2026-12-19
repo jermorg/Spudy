@@ -1,6 +1,14 @@
 import { api } from '../api.js';
 import { escapeHtml, showToast, confirmAction } from '../ui.js';
 
+function closeDropdowns(except = null) {
+    document.querySelectorAll('.table-webhook-dropdown').forEach((menu) => {
+        if (menu === except) return;
+        menu.classList.add('hidden');
+        menu.previousElementSibling?.setAttribute('aria-expanded', 'false');
+    });
+}
+
 export function renderUsers(users = {}, allWebhooks = {}, webhookNames = {}, onReload) {
     const tbody = document.getElementById('users-table-body');
     const select = document.getElementById('access-webhook-select');
@@ -26,31 +34,35 @@ export function renderUsers(users = {}, allWebhooks = {}, webhookNames = {}, onR
                     const checked = assigned.includes(key) ? 'checked' : '';
                     const label = webhookNames[key] || key;
                     return `
-              <label class="flex items-center space-x-2.5 px-2.5 py-1.5 rounded hover:bg-gray-800/60 text-xs text-gray-300 cursor-pointer select-none">
-                <input type="checkbox" value="${escapeHtml(key)}" ${checked} class="w-3.5 h-3.5 rounded accent-blue-500 cursor-pointer">
+              <label class="flex cursor-pointer select-none items-center gap-2.5 rounded-lg px-2.5 py-2 text-[11px] text-[var(--soft)] transition-colors hover:bg-white/[0.05]">
+                <input type="checkbox" value="${escapeHtml(key)}" ${checked} class="h-3.5 w-3.5 shrink-0 cursor-pointer rounded">
                 <span class="truncate">${escapeHtml(label)}</span>
               </label>
             `;
                 })
                 .join('')
-            : `<div class="px-2.5 py-1.5 text-xs text-gray-500">No webhooks available</div>`;
+            : `<div class="px-2.5 py-2 text-[11px] text-[var(--faint)]">No webhooks available</div>`;
 
         return `
-      <tr data-user-id="${escapeHtml(userId)}" class="${isGlobal ? 'bg-blue-950/15 hover:bg-blue-950/25' : 'hover:bg-gray-800/20'} transition-colors">
-        <td class="py-3 px-4 font-mono text-gray-400">${isGlobal ? '0 (Any User)' : escapeHtml(userId)}</td>
-        <td class="py-3 px-4 relative">
-          <button type="button" class="dropdown-trigger w-full h-[34px] bg-[#161b22] border border-gray-800 px-3 rounded-lg text-xs ${selectedNames.length ? 'text-gray-200' : 'text-gray-500'} flex items-center justify-between hover:border-gray-700 cursor-pointer transition-colors text-left">
-            <span class="truncate selected-text">${selectedNames.length ? escapeHtml(selectedNames.join(', ')) : 'Select Webhooks...'}</span>
-            <svg class="w-3.5 h-3.5 text-gray-500 shrink-0 ml-2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+      <tr data-user-id="${escapeHtml(userId)}" class="transition-colors max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-center max-md:gap-x-3 max-md:gap-y-2 max-md:px-4 max-md:py-4 md:table-row ${isGlobal ? 'bg-[#8fc4f5]/[0.035] hover:bg-[#8fc4f5]/[0.06]' : 'hover:bg-white/[0.02]'}">
+        <td class="whitespace-nowrap px-0 py-0 align-middle font-mono text-[11px] text-[var(--muted)] max-md:col-start-1 max-md:row-start-1 md:table-cell md:px-4 md:py-3.5">
+          ${isGlobal
+                ? `<span class="inline-flex items-center gap-1.5 rounded-full border border-[#8fc4f5]/20 bg-[#8fc4f5]/10 px-2.5 py-1 font-sans text-[10px] font-medium text-[#bfdcfa]">0 · Any user</span>`
+                : escapeHtml(userId)}
+        </td>
+        <td class="relative px-0 py-0 max-md:col-span-2 max-md:row-start-2 md:table-cell md:px-4 md:py-3.5">
+          <button type="button" aria-expanded="false" class="dropdown-trigger ${selectedNames.length ? '' : 'is-empty'} flex h-9 w-full items-center justify-between gap-2 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3 text-left text-[11px] transition-colors hover:border-[var(--line-strong)] cursor-pointer">
+            <span class="truncate selected-text">${selectedNames.length ? escapeHtml(selectedNames.join(', ')) : 'Select webhooks...'}</span>
+            <svg class="h-3.5 w-3.5 shrink-0 text-[var(--faint)]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
               <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
             </svg>
           </button>
-          <div class="table-webhook-dropdown hidden absolute left-4 right-4 mt-1 bg-[#161b22] border border-gray-700 rounded-lg shadow-2xl z-50 p-1.5 space-y-0.5 max-h-56 overflow-y-auto">
+          <div class="table-webhook-dropdown absolute left-0 right-0 z-50 mt-1 hidden max-h-56 space-y-0.5 overflow-y-auto rounded-xl border border-[var(--line-strong)] bg-[var(--surface-2)] p-1.5 shadow-2xl md:left-4 md:right-4">
             ${checkboxes}
           </div>
         </td>
-        <td class="py-3 px-4 text-right">
-          ${isGlobal ? '' : `<button type="button" data-del-user="${escapeHtml(userId)}" class="text-gray-500 hover:text-rose-400 transition-colors text-[11px] cursor-pointer font-medium">Delete</button>`}
+        <td class="whitespace-nowrap px-0 py-0 text-right max-md:col-start-2 max-md:row-start-1 md:table-cell md:px-4 md:py-3.5">
+          ${isGlobal ? '' : `<button type="button" data-del-user="${escapeHtml(userId)}" class="rounded-lg px-2.5 py-1 text-[10px] font-medium text-[var(--muted)] transition hover:bg-rose-400/10 hover:text-rose-200 cursor-pointer">Delete</button>`}
         </td>
       </tr>
     `;
@@ -62,10 +74,10 @@ export function renderUsers(users = {}, allWebhooks = {}, webhookNames = {}, onR
         btn.addEventListener('click', (e) => {
             e.stopPropagation();
             const menu = btn.nextElementSibling;
-            document.querySelectorAll('.table-webhook-dropdown').forEach((d) => {
-                if (d !== menu) d.classList.add('hidden');
-            });
-            menu.classList.toggle('hidden');
+            const willOpen = menu.classList.contains('hidden');
+            closeDropdowns(menu);
+            menu.classList.toggle('hidden', !willOpen);
+            btn.setAttribute('aria-expanded', String(willOpen));
         });
     });
 
@@ -88,9 +100,8 @@ export function renderUsers(users = {}, allWebhooks = {}, webhookNames = {}, onR
                 );
                 const textSpan = row.querySelector('.selected-text');
                 const triggerBtn = row.querySelector('.dropdown-trigger');
-                textSpan.textContent = activeLabels.length ? activeLabels.join(', ') : 'Select Webhooks...';
-                triggerBtn.classList.toggle('text-gray-200', activeLabels.length > 0);
-                triggerBtn.classList.toggle('text-gray-500', activeLabels.length === 0);
+                textSpan.textContent = activeLabels.length ? activeLabels.join(', ') : 'Select webhooks...';
+                triggerBtn.classList.toggle('is-empty', activeLabels.length === 0);
             } catch (err) {
                 checkbox.checked = !checkbox.checked;
                 showToast(err.message, 'error');
@@ -119,9 +130,7 @@ export function initUsersForm(onReload) {
     const form = document.getElementById('access-form');
     if (!form) return;
 
-    document.addEventListener('click', () => {
-        document.querySelectorAll('.table-webhook-dropdown').forEach((d) => d.classList.add('hidden'));
-    });
+    document.addEventListener('click', () => closeDropdowns());
 
     form.addEventListener('submit', async (e) => {
         e.preventDefault();

@@ -83,8 +83,20 @@ app.post("/api/webhooks", (req, res) => {
     }
 });
 
+function logSystemError({ webhookName, payloadPreview, errorMessage }) {
+    db.addLog({
+        telegramId: "web",
+        username: "Web UI",
+        msgType: "SYSTEM",
+        payloadPreview: payloadPreview || "",
+        webhookName: webhookName || "Web UI",
+        status: false,
+        errorMessage,
+    });
+}
+
 app.post("/api/webhooks/:key/test", async (req, res) => {
-    const { webhooks } = db.getConfig();
+    const { webhooks, webhookNames } = db.getConfig();
     const webhookUrl = webhooks[req.params.key];
     if (!webhookUrl) return res.status(404).json({ error: "Webhook not found" });
 
@@ -96,6 +108,11 @@ app.post("/api/webhooks/:key/test", async (req, res) => {
         );
         res.json({ success: true });
     } catch (err) {
+        logSystemError({
+            webhookName: webhookNames[req.params.key] || req.params.key,
+            payloadPreview: "Test webhook",
+            errorMessage: err.message,
+        });
         res.status(400).json({ error: err.message });
     }
 });
@@ -145,19 +162,35 @@ app.put("/api/settings/token", async (req, res) => {
         );
 
         if (!data?.ok) {
-            return res
-                .status(400)
-                .json({ error: data?.description || "Invalid Telegram bot token" });
+            const errorMessage = data?.description || "Invalid Telegram bot token";
+            logSystemError({
+                webhookName: "Telegram Bot",
+                payloadPreview: "Token validation",
+                errorMessage,
+            });
+            return res.status(400).json({ error: errorMessage });
         }
 
         if (!db.updateBotToken(token)) {
-            return res.status(404).json({ error: "Settings row not found" });
+            const errorMessage = "Settings row not found";
+            logSystemError({
+                webhookName: "Telegram Bot",
+                payloadPreview: "Token save",
+                errorMessage,
+            });
+            return res.status(404).json({ error: errorMessage });
         }
 
         const botStatus = await startBot();
         res.json({ success: true, bot: botStatus });
     } catch (err) {
-        res.status(400).json({ error: `Telegram API error: ${err.message}` });
+        const errorMessage = `Telegram API error: ${err.message}`;
+        logSystemError({
+            webhookName: "Telegram Bot",
+            payloadPreview: "Token validation",
+            errorMessage,
+        });
+        res.status(400).json({ error: errorMessage });
     }
 });
 
@@ -172,6 +205,11 @@ app.post("/api/settings/cobalt/test", async (req, res) => {
     try {
         new URL(rawUrl);
     } catch {
+        logSystemError({
+            webhookName: "Cobalt API",
+            payloadPreview: "Cobalt connection test",
+            errorMessage: "Invalid URL format",
+        });
         return res.status(400).json({ error: "Invalid URL format" });
     }
 
@@ -187,9 +225,13 @@ app.post("/api/settings/cobalt/test", async (req, res) => {
 
         res.json({ success: true, version, latency });
     } catch (err) {
-        res
-            .status(400)
-            .json({ error: `Connection failed: ${err.code || err.message}` });
+        const errorMessage = `Connection failed: ${err.code || err.message}`;
+        logSystemError({
+            webhookName: "Cobalt API",
+            payloadPreview: "Cobalt connection test",
+            errorMessage,
+        });
+        res.status(400).json({ error: errorMessage });
     }
 });
 
@@ -202,6 +244,11 @@ app.put("/api/settings/cobalt", (req, res) => {
     try {
         new URL(cobaltUrl);
     } catch {
+        logSystemError({
+            webhookName: "Cobalt API",
+            payloadPreview: "Cobalt URL save",
+            errorMessage: "Invalid URL format",
+        });
         return res.status(400).json({ error: "Invalid URL format" });
     }
 

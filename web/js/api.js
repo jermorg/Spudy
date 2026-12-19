@@ -1,8 +1,10 @@
 async function request(url, options = {}) {
-    const res = await fetch(url, {
-        headers: options.body ? { 'Content-Type': 'application/json', ...options.headers } : options.headers,
-        ...options
-    });
+    const headers = new Headers(options.headers);
+    if (options.body && !headers.has('Content-Type')) {
+        headers.set('Content-Type', 'application/json');
+    }
+
+    const res = await fetch(url, { ...options, headers });
 
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {

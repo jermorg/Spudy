@@ -28,16 +28,16 @@ export function renderRouting(settings = {}) {
     grid.innerHTML = ROUTING_ITEMS.map(({ key, title }) => {
         const checked = settings[key] ? 'checked' : '';
         return `
-      <div class="flex items-center justify-between py-3.5 md:border-b border-gray-800/60">
-        <div>
-          <span class="font-medium text-gray-200 block text-xs">${title}</span>
-          <span class="text-[11px] text-gray-500 font-mono">${key}</span>
-        </div>
-        <label class="relative inline-flex items-center cursor-pointer select-none">
-          <input type="checkbox" data-routing-key="${key}" ${checked} class="sr-only peer">
-          <div class="w-9 h-5 bg-[#2a292d] rounded-full border border-[#3a393d] peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[4px] after:left-[4px] after:bg-[#69606b] peer-checked:after:bg-emerald-400 after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:border-emerald-900 transition-all"></div>
-        </label>
-      </div>
+      <label class="routing-item flex cursor-pointer select-none items-center justify-between gap-4 rounded-xl border border-[var(--line)] bg-white/[0.015] px-4 py-3.5 hover:border-[var(--line-strong)] hover:bg-white/[0.025]">
+        <span class="min-w-0">
+          <span class="block text-xs font-medium text-[var(--text)]">${title}</span>
+          <span class="mt-0.5 block font-mono text-[10px] uppercase tracking-wider text-[var(--faint)]">${key}</span>
+        </span>
+        <span class="relative inline-flex shrink-0 items-center">
+          <input id="routing-${key}" type="checkbox" data-routing-key="${key}" ${checked} class="peer sr-only">
+          <span class="switch" aria-hidden="true"></span>
+        </span>
+      </label>
     `;
     }).join('');
 

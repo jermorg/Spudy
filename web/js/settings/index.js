@@ -12,7 +12,8 @@ function activateTab(targetId) {
     buttons.forEach((btn) => {
         const isMatch = btn.dataset.target === targetId;
         btn.classList.toggle('active_menu_item', isMatch);
-        btn.classList.toggle('text-gray-400', !isMatch);
+        if (isMatch) btn.setAttribute('aria-current', 'page');
+        else btn.removeAttribute('aria-current');
     });
 
     pages.forEach((page) => {
@@ -31,9 +32,11 @@ function initTabs() {
         '#credentials': 'settings-page'
     };
 
-    if (hashMap[window.location.hash]) {
-        activateTab(hashMap[window.location.hash]);
-    }
+    activateTab(hashMap[window.location.hash] || 'routing-page');
+
+    window.addEventListener('hashchange', () => {
+        activateTab(hashMap[window.location.hash] || 'routing-page');
+    });
 
     menu.addEventListener('click', (e) => {
         const btn = e.target.closest('.menu-btn');
