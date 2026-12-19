@@ -10,25 +10,41 @@ let bot = null;
 let activeToken = null;
 let botInfo = null;
 
-function logMessage({ msg, msgType, payload, webhookName, status, errorMsg = null }) {
+function logMessage({ msg, from, msgType, payload, webhookName, status, errorMsg = null }) {
+    const sender = from || msg?.from || {};
     let preview = '';
     if (msgType === 'MESSAGE_TEXT') {
-        preview = payload?.content || msg.text || '';
+        preview = payload?.content || msg?.text || '';
     } else if (msgType === 'TIKTOK' || msgType === 'INSTAGRAM') {
-        preview = msg.text || `${msgType} Link`;
-    } else if (msgType) {
+        preview = msg?.text || `${msgType} Link`;
+    } else if (['MESSAGE_PHOTO', 'MESSAGE_VIDEO', 'MESSAGE_GIF', 'MESSAGE_VIDEO_NOTE'].includes(msgType)) {
         preview = `[${msgType.replace('MESSAGE_', '')} File]`;
     }
 
     addLog({
-        telegramId: msg.from.id.toString(),
-        username: msg.from.username ? `@${msg.from.username}` : msg.from.first_name,
+        telegramId: sender.id !== undefined && sender.id !== null ? sender.id.toString() : 'unknown',
+        username: sender.username ? `@${sender.username}` : sender.first_name || 'Unknown',
         msgType: msgType || 'UNKNOWN',
         payloadPreview: preview,
-        webhookName,
+        webhookName: webhookName || 'null',
         status,
         errorMessage: errorMsg
     });
+}
+
+async function safeSendMessage(chatId, text, options) {
+    if (!bot || chatId === undefined || chatId === null) return null;
+    try {
+        return await bot.sendMessage(chatId, text, options);
+    } catch (err) {
+        console.error('[BOT][❌] Failed to send Telegram message:', err.message);
+        return null;
+    }
+}
+
+function formatFileSize(bytes) {
+    if (!bytes) return 'unknown size';
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function getBestPhoto(photos) {
@@ -44,8 +60,10 @@ async function getTelegramFileUrl(fileId) {
 
 async function getTelegramMediaUrl(msg) {
     const media = msg.video || msg.video_note || msg.document || (msg.photo ? getBestPhoto(msg.photo) : null);
-    if (!media) return { ok: false };
-    if (media.file_size && media.file_size >= MAX_FILE_SIZE) return { ok: false };
+    if (!media) return { ok: false, error: 'Media file is too large or unavailable (limit 10 MB)' };
+    if (media.file_size && media.file_size >= MAX_FILE_SIZE) {
+        return { ok: false, error: `File too large: ${formatFileSize(media.file_size)} (limit 10 MB)` };
+    }
 
     const url = await getTelegramFileUrl(media.file_id);
     return { ok: true, url };
@@ -66,11 +84,15 @@ async function handleMessage(msg) {
     const userId = msg.from.id.toString();
     let detectedType = null;
     let payload = null;
+    let webhookLabel = 'null';
 
     try {
         const { webhooks, webhookNames, users, settings } = getConfig();
         const available = [...new Set(users[userId]?.length ? users[userId] : users['0'] || [])];
         if (!available.length) return;
+        if (available.length === 1) {
+            webhookLabel = webhookNames[available[0]] || available[0];
+        }
 
         const mediaRules = [
             { check: msg.photo && settings.MESSAGE_PHOTO, type: 'MESSAGE_PHOTO' },
@@ -84,21 +106,28 @@ async function handleMessage(msg) {
         if (matchedMedia) {
             const media = await getTelegramMediaUrl(msg);
             if (!media.ok) {
-                return bot.sendMessage(msg.chat.id, 'File too big (');
+                logMessage({ msg, msgType: matchedMedia.type, payload: null, webhookName: webhookLabel, status: false, errorMsg: media.error });
+                return safeSendMessage(msg.chat.id, 'File too big (');
             }
             payload = { files: [{ attachment: media.url }] };
             detectedType = matchedMedia.type;
         } else if (msg.text) {
             if (msg.text.includes('tiktok.com') && settings.TIKTOK) {
                 detectedType = 'TIKTOK';
-                const files = await downloadViaCobalt(msg.text);
-                if (!files) return bot.sendMessage(msg.chat.id, '❌');
-                payload = { files };
+                const result = await downloadViaCobalt(msg.text);
+                if (!result.ok) {
+                    logMessage({ msg, msgType: detectedType, payload: null, webhookName: webhookLabel, status: false, errorMsg: result.error });
+                    return safeSendMessage(msg.chat.id, '❌');
+                }
+                payload = { files: result.files };
             } else if (msg.text.includes('instagram.com') && settings.INSTAGRAM) {
                 detectedType = 'INSTAGRAM';
-                const files = await downloadViaCobalt(msg.text);
-                if (!files) return bot.sendMessage(msg.chat.id, '❌');
-                payload = { files };
+                const result = await downloadViaCobalt(msg.text);
+                if (!result.ok) {
+                    logMessage({ msg, msgType: detectedType, payload: null, webhookName: webhookLabel, status: false, errorMsg: result.error });
+                    return safeSendMessage(msg.chat.id, '❌');
+                }
+                payload = { files: result.files };
             } else if (settings.MESSAGE_TEXT) {
                 detectedType = 'MESSAGE_TEXT';
                 payload = { content: msg.text };
@@ -119,16 +148,16 @@ async function handleMessage(msg) {
 
             if (!webhookUrl) {
                 logMessage({ msg, msgType: detectedType, payload, webhookName: currentWebhookName, status: false, errorMsg: 'Webhook URL not found' });
-                return bot.sendMessage(msg.chat.id, '[BOT][❌] Webhook URL not found');
+                return safeSendMessage(msg.chat.id, '[BOT][❌] Webhook URL not found');
             }
 
             try {
                 await sendToDiscord(webhookUrl, payload, options);
                 logMessage({ msg, msgType: detectedType, payload, webhookName: currentWebhookName, status: true });
-                return bot.sendMessage(msg.chat.id, '✅');
+                return safeSendMessage(msg.chat.id, '✅');
             } catch (err) {
                 logMessage({ msg, msgType: detectedType, payload, webhookName: currentWebhookName, status: false, errorMsg: err.message });
-                return bot.sendMessage(msg.chat.id, '❌');
+                return safeSendMessage(msg.chat.id, '❌');
             }
         }
 
@@ -146,48 +175,90 @@ async function handleMessage(msg) {
         });
     } catch (err) {
         console.error('[BOT][❌] Error processing message:', err.message);
-        await bot.sendMessage(msg.chat.id, '❌');
-        logMessage({ msg, msgType: detectedType, payload, webhookName: 'null', status: false, errorMsg: err.message });
+        logMessage({ msg, msgType: detectedType, payload, webhookName: webhookLabel, status: false, errorMsg: err.message });
+        await safeSendMessage(msg.chat.id, '❌');
     }
 }
 
 async function handleCallbackQuery(query) {
-    const chatId = query.message.chat.id;
-    const messageId = query.message.message_id;
-    const [action, key] = query.data.split(':');
+    const chatId = query.message?.chat?.id;
+    const messageId = query.message?.message_id;
+    const data = query.data || '';
+    const [action, key] = data.split(':');
 
     const pendingKey = `${chatId}:${messageId}`;
     const pending = pendingMessages.get(pendingKey);
+    const fallbackMsg = { from: query.from };
+    let webhookLabel = key || 'null';
 
-    if (action === 'send') {
+    try {
+        if (action !== 'send') {
+            return await bot.answerCallbackQuery(query.id);
+        }
+
         if (!pending) {
-            await bot.editMessageText('❌', { chat_id: chatId, message_id: messageId });
-            return bot.answerCallbackQuery(query.id);
+            logMessage({
+                msg: fallbackMsg,
+                msgType: 'UNKNOWN',
+                payload: null,
+                webhookName: key || 'null',
+                status: false,
+                errorMsg: 'Pending request not found (expired or bot restarted)'
+            });
+            try {
+                await bot.editMessageText('❌', { chat_id: chatId, message_id: messageId });
+            } catch (err) {
+                console.error('[BOT][❌] Failed to mark expired callback:', err.message);
+            }
+            return await bot.answerCallbackQuery(query.id);
         }
 
         const { webhooks, webhookNames } = getConfig();
         const webhookUrl = webhooks[key];
         const currentWebhookName = webhookNames[key] || key;
+        webhookLabel = currentWebhookName;
 
         if (!webhookUrl) {
-            await bot.sendMessage(chatId, '❌');
             logMessage({ msg: pending.originalMsg, msgType: pending.detectedType, payload: pending.payload, webhookName: key, status: false, errorMsg: 'Webhook not found during callback' });
-            return bot.answerCallbackQuery(query.id);
+            await safeSendMessage(chatId, '❌');
+            return await bot.answerCallbackQuery(query.id);
         }
 
         try {
             await sendToDiscord(webhookUrl, pending.payload, pending.options);
-            await bot.editMessageText('✅', { chat_id: chatId, message_id: messageId });
-            logMessage({ msg: pending.originalMsg, msgType: pending.detectedType, payload: pending.payload, webhookName: currentWebhookName, status: true });
-            pendingMessages.delete(pendingKey);
         } catch (err) {
             console.error('[BOT][❌] Error sending via button:', err.message);
-            await bot.sendMessage(chatId, '❌');
             logMessage({ msg: pending.originalMsg, msgType: pending.detectedType, payload: pending.payload, webhookName: currentWebhookName, status: false, errorMsg: err.message });
+            await safeSendMessage(chatId, '❌');
+            return await bot.answerCallbackQuery(query.id);
+        }
+
+        logMessage({ msg: pending.originalMsg, msgType: pending.detectedType, payload: pending.payload, webhookName: currentWebhookName, status: true });
+        pendingMessages.delete(pendingKey);
+        try {
+            await bot.editMessageText('✅', { chat_id: chatId, message_id: messageId });
+        } catch (err) {
+            console.error('[BOT][❌] Failed to update callback message:', err.message);
+        }
+        return await bot.answerCallbackQuery(query.id);
+    } catch (err) {
+        console.error('[BOT][❌] Error handling callback query:', err.message);
+        const originalMsg = pending?.originalMsg || fallbackMsg;
+        logMessage({
+            msg: originalMsg,
+            msgType: pending?.detectedType || 'UNKNOWN',
+            payload: pending?.payload || null,
+            webhookName: webhookLabel,
+            status: false,
+            errorMsg: err.message
+        });
+        await safeSendMessage(chatId, '❌');
+        try {
+            await bot.answerCallbackQuery(query.id);
+        } catch (answerErr) {
+            console.error('[BOT][❌] Failed to answer callback query:', answerErr.message);
         }
     }
-
-    return bot.answerCallbackQuery(query.id);
 }
 
 async function startBot() {
