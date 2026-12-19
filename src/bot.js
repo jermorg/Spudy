@@ -78,6 +78,46 @@ async function getUserPhotoUrl(userId) {
     return getTelegramFileUrl(targetSize.file_id);
 }
 
+function extractUrls(msg) {
+    const urls = [];
+    const seen = new Set();
+    const add = (value) => {
+        if (!value) return;
+        const trimmed = value.trim().replace(/[),.;!?]+$/, '');
+        if (trimmed && !seen.has(trimmed)) {
+            seen.add(trimmed);
+            urls.push(trimmed);
+        }
+    };
+
+    if (typeof msg.text === 'string') {
+        for (const entity of msg.entities || []) {
+            if (entity.type === 'text_link' && entity.url) {
+                add(entity.url);
+            } else if (entity.type === 'url') {
+                add(msg.text.slice(entity.offset, entity.offset + entity.length));
+            }
+        }
+        for (const match of msg.text.matchAll(/https?:\/\/[^\s<>"']+/gi)) {
+            add(match[0]);
+        }
+    }
+
+    return urls;
+}
+
+function getHostname(value) {
+    try {
+        return new URL(value).hostname.toLowerCase().replace(/^www\./, '');
+    } catch {
+        return null;
+    }
+}
+
+function isDomain(hostname, domain) {
+    return hostname === domain || Boolean(hostname && hostname.endsWith(`.${domain}`));
+}
+
 async function handleMessage(msg) {
     if (!msg.from) return;
 
@@ -112,17 +152,25 @@ async function handleMessage(msg) {
             payload = { files: [{ attachment: media.url }] };
             detectedType = matchedMedia.type;
         } else if (msg.text) {
-            if (msg.text.includes('tiktok.com') && settings.TIKTOK) {
-                detectedType = 'TIKTOK';
-                const result = await downloadViaCobalt(msg.text);
-                if (!result.ok) {
-                    logMessage({ msg, msgType: detectedType, payload: null, webhookName: webhookLabel, status: false, errorMsg: result.error });
-                    return safeSendMessage(msg.chat.id, '❌');
+            let mediaUrl = null;
+            for (const candidate of extractUrls(msg)) {
+                const hostname = getHostname(candidate);
+                if (!hostname) continue;
+
+                if (settings.TIKTOK && isDomain(hostname, 'tiktok.com')) {
+                    detectedType = 'TIKTOK';
+                    mediaUrl = candidate;
+                    break;
                 }
-                payload = { files: result.files };
-            } else if (msg.text.includes('instagram.com') && settings.INSTAGRAM) {
-                detectedType = 'INSTAGRAM';
-                const result = await downloadViaCobalt(msg.text);
+                if (settings.INSTAGRAM && isDomain(hostname, 'instagram.com')) {
+                    detectedType = 'INSTAGRAM';
+                    mediaUrl = candidate;
+                    break;
+                }
+            }
+
+            if (mediaUrl) {
+                const result = await downloadViaCobalt(mediaUrl);
                 if (!result.ok) {
                     logMessage({ msg, msgType: detectedType, payload: null, webhookName: webhookLabel, status: false, errorMsg: result.error });
                     return safeSendMessage(msg.chat.id, '❌');
