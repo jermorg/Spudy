@@ -70,12 +70,18 @@ async function getTelegramMediaUrl(msg) {
 }
 
 async function getUserPhotoUrl(userId) {
-    const profilePhotos = await bot.getUserProfilePhotos(userId);
-    if (!profilePhotos.total_count) return null;
+    try {
+        const profilePhotos = await bot.getUserProfilePhotos(userId);
+        if (!profilePhotos.total_count || !profilePhotos.photos?.length) return null;
 
-    const lastPhotoSizes = profilePhotos.photos[profilePhotos.photos.length - 1];
-    const targetSize = lastPhotoSizes[lastPhotoSizes.length - 2] || lastPhotoSizes[0];
-    return getTelegramFileUrl(targetSize.file_id);
+        const latestPhotoSizes = profilePhotos.photos[0];
+        const targetSize = latestPhotoSizes[latestPhotoSizes.length - 2] || latestPhotoSizes[0];
+        if (!targetSize?.file_id) return null;
+        return await getTelegramFileUrl(targetSize.file_id);
+    } catch (err) {
+        console.error('[BOT][⚠️] Failed to fetch user profile photo:', err.message);
+        return null;
+    }
 }
 
 function extractUrls(msg) {
@@ -186,7 +192,7 @@ async function handleMessage(msg) {
 
         const options = {
             username: msg.from.first_name,
-            avatarURL: await getUserPhotoUrl(msg.chat.id)
+            avatarURL: await getUserPhotoUrl(msg.from.id)
         };
 
         if (available.length === 1) {
