@@ -13,7 +13,7 @@ function getToastContainer() {
     if (!container) {
         container = document.createElement('div');
         container.id = 'toast-container';
-        container.className = 'fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0';
+        container.className = 'pointer-events-none fixed bottom-4 right-4 z-50 flex w-full max-w-sm flex-col gap-2 px-4 sm:px-0';
         document.body.appendChild(container);
     }
     return container;
@@ -21,9 +21,15 @@ function getToastContainer() {
 
 export function showToast(message, type = 'info') {
     const styles = {
-        success: 'border-emerald-500/30 bg-[#161b22] text-emerald-300',
-        error: 'border-rose-500/30 bg-[#161b22] text-rose-300',
-        info: 'border-gray-700 bg-[#161b22] text-gray-200'
+        success: 'border-emerald-400/20 bg-[var(--surface)] text-emerald-100',
+        error: 'border-rose-400/20 bg-[var(--surface)] text-rose-100',
+        info: 'border-[#a4a3f2]/25 bg-[var(--surface)] text-[var(--soft)]'
+    };
+
+    const badges = {
+        success: 'border-emerald-400/20 bg-emerald-400/10 text-emerald-300',
+        error: 'border-rose-400/20 bg-rose-400/10 text-rose-300',
+        info: 'border-[#a4a3f2]/25 bg-[#a4a3f2]/10 text-[#c7c9f7]'
     };
 
     const icons = {
@@ -33,8 +39,13 @@ export function showToast(message, type = 'info') {
     };
 
     const toast = document.createElement('div');
-    toast.className = `toast-enter pointer-events-auto flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg border shadow-xl text-xs font-medium ${styles[type] || styles.info}`;
-    toast.innerHTML = `<span class="font-bold">${icons[type] || icons.info}</span><span class="leading-snug">${escapeHtml(message)}</span>`;
+    toast.className = `toast-enter pointer-events-auto flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs font-medium shadow-2xl backdrop-blur-sm ${styles[type] || styles.info}`;
+    toast.innerHTML = `
+        <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[10px] font-bold ${badges[type] || badges.info}">
+            ${icons[type] || icons.info}
+        </span>
+        <span class="min-w-0 flex-1 leading-snug">${escapeHtml(message)}</span>
+    `;
 
     getToastContainer().appendChild(toast);
 
@@ -48,15 +59,15 @@ export function showToast(message, type = 'info') {
 export function confirmAction(title, description) {
     return new Promise((resolve) => {
         const dialog = document.createElement('dialog');
-        dialog.className = 'backdrop:bg-black/70 bg-[#161b22] border border-gray-800 rounded-xl p-5 shadow-2xl max-w-sm w-full text-gray-200 m-auto';
+        dialog.className = 'm-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5 text-[var(--soft)] shadow-2xl';
         dialog.innerHTML = `
-      <h3 class="text-sm font-semibold text-white">${escapeHtml(title)}</h3>
-      <p class="text-xs text-gray-400 mt-1.5 leading-relaxed">${escapeHtml(description)}</p>
-      <div class="flex justify-end gap-2 mt-5">
-        <button data-action="cancel" class="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-gray-800 hover:bg-gray-700 text-gray-300 cursor-pointer">Cancel</button>
-        <button data-action="confirm" class="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-rose-600 hover:bg-rose-500 text-white cursor-pointer">Confirm</button>
-      </div>
-    `;
+            <h3 class="text-sm font-semibold text-white">${escapeHtml(title)}</h3>
+            <p class="mt-1.5 text-xs leading-relaxed text-[var(--muted)]">${escapeHtml(description)}</p>
+            <div class="mt-5 flex justify-end gap-2">
+                <button type="button" data-action="cancel" class="inline-flex h-9 items-center rounded-xl border border-[var(--line)] bg-[var(--surface-2)] px-3.5 text-xs font-medium text-[var(--soft)] transition hover:bg-white/[0.06] hover:text-white cursor-pointer">Cancel</button>
+                <button type="button" data-action="confirm" class="inline-flex h-9 items-center rounded-xl border border-rose-400/25 bg-rose-400/15 px-3.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-400/25 hover:text-white cursor-pointer">Confirm</button>
+            </div>
+        `;
 
         const cleanup = (result) => {
             dialog.close();
@@ -67,6 +78,9 @@ export function confirmAction(title, description) {
         dialog.querySelector('[data-action="cancel"]').addEventListener('click', () => cleanup(false));
         dialog.querySelector('[data-action="confirm"]').addEventListener('click', () => cleanup(true));
         dialog.addEventListener('cancel', () => cleanup(false));
+        dialog.addEventListener('click', (e) => {
+            if (e.target === dialog) cleanup(false);
+        });
 
         document.body.appendChild(dialog);
         dialog.showModal();
@@ -80,13 +94,16 @@ export function renderBotStatusPill(botStatus) {
     if (botStatus?.running) {
         const label = botStatus.username ? `@${botStatus.username}` : 'Bot Online';
         pill.innerHTML = `
-      <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-      <span class="text-gray-200 font-mono">${escapeHtml(label)}</span>
-    `;
+            <span class="relative flex h-2 w-2 shrink-0">
+                <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400/50"></span>
+                <span class="relative inline-flex h-2 w-2 rounded-full bg-emerald-400"></span>
+            </span>
+            <span class="min-w-0 truncate font-mono text-[#e1e7f8]">${escapeHtml(label)}</span>
+        `;
     } else {
         pill.innerHTML = `
-      <span class="w-2 h-2 rounded-full bg-amber-400"></span>
-      <span class="text-amber-300">Bot Offline</span>
-    `;
+            <span class="h-2 w-2 shrink-0 rounded-full bg-amber-400"></span>
+            <span class="min-w-0 truncate text-amber-200">Bot offline</span>
+        `;
     }
 }
