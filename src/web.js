@@ -7,7 +7,7 @@ const { startBot, getBotStatus } = require("./bot");
 const { sendToDiscord } = require("./discord");
 
 const app = express();
-const PORT = process.env.WEB_PORT || 9677;
+const PORT = process.env.WEB_PORT || 4000;
 const webDir = path.join(__dirname, "..", "web");
 
 app.use(express.json());
