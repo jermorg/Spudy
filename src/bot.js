@@ -4,6 +4,7 @@ const { downloadViaCobalt } = require('./cobalt');
 const { sendToDiscord } = require('./discord');
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const PENDING_TTL = 10 * 60 * 1000;
 const pendingMessages = new Map();
 
 let bot = null;
@@ -40,6 +41,13 @@ async function safeSendMessage(chatId, text, options) {
         console.error('[BOT][❌] Failed to send Telegram message:', err.message);
         return null;
     }
+}
+
+function deletePendingMessage(pendingKey) {
+    const pending = pendingMessages.get(pendingKey);
+    if (!pending) return;
+    if (pending.timeout) clearTimeout(pending.timeout);
+    pendingMessages.delete(pendingKey);
 }
 
 function formatFileSize(bytes) {
@@ -221,11 +229,19 @@ async function handleMessage(msg) {
             reply_to_message_id: msg.message_id
         });
 
-        pendingMessages.set(`${msg.chat.id}:${sentMessage.message_id}`, {
+        const pendingKey = `${msg.chat.id}:${sentMessage.message_id}`;
+        const timeout = setTimeout(() => {
+            pendingMessages.delete(pendingKey);
+        }, PENDING_TTL);
+        if (typeof timeout.unref === 'function') timeout.unref();
+
+        pendingMessages.set(pendingKey, {
             payload,
             options,
             detectedType,
-            originalMsg: msg
+            originalMsg: msg,
+            sending: false,
+            timeout
         });
     } catch (err) {
         console.error('[BOT][❌] Error processing message:', err.message);
@@ -267,13 +283,33 @@ async function handleCallbackQuery(query) {
             return await bot.answerCallbackQuery(query.id);
         }
 
-        const { webhooks, webhookNames } = getConfig();
+        const authorId = pending.originalMsg?.from?.id;
+        if (authorId === undefined || String(query.from?.id) !== String(authorId)) {
+            return await bot.answerCallbackQuery(query.id, {
+                text: 'Only the message author can choose'
+            });
+        }
+
+        if (pending.sending) {
+            return await bot.answerCallbackQuery(query.id);
+        }
+
+        const { webhooks, webhookNames, users } = getConfig();
+        const allowedKeys = [...new Set(users[String(authorId)]?.length ? users[String(authorId)] : users['0'] || [])];
+        if (!allowedKeys.includes(key)) {
+            return await bot.answerCallbackQuery(query.id, {
+                text: 'Webhook is not available'
+            });
+        }
+
         const webhookUrl = webhooks[key];
         const currentWebhookName = webhookNames[key] || key;
         webhookLabel = currentWebhookName;
+        pending.sending = true;
 
         if (!webhookUrl) {
             logMessage({ msg: pending.originalMsg, msgType: pending.detectedType, payload: pending.payload, webhookName: key, status: false, errorMsg: 'Webhook not found during callback' });
+            deletePendingMessage(pendingKey);
             await safeSendMessage(chatId, '❌');
             return await bot.answerCallbackQuery(query.id);
         }
@@ -282,13 +318,14 @@ async function handleCallbackQuery(query) {
             await sendToDiscord(webhookUrl, pending.payload, pending.options);
         } catch (err) {
             console.error('[BOT][❌] Error sending via button:', err.message);
+            pending.sending = false;
             logMessage({ msg: pending.originalMsg, msgType: pending.detectedType, payload: pending.payload, webhookName: currentWebhookName, status: false, errorMsg: err.message });
             await safeSendMessage(chatId, '❌');
             return await bot.answerCallbackQuery(query.id);
         }
 
         logMessage({ msg: pending.originalMsg, msgType: pending.detectedType, payload: pending.payload, webhookName: currentWebhookName, status: true });
-        pendingMessages.delete(pendingKey);
+        deletePendingMessage(pendingKey);
         try {
             await bot.editMessageText('✅', { chat_id: chatId, message_id: messageId });
         } catch (err) {
@@ -297,6 +334,7 @@ async function handleCallbackQuery(query) {
         return await bot.answerCallbackQuery(query.id);
     } catch (err) {
         console.error('[BOT][❌] Error handling callback query:', err.message);
+        if (pending) pending.sending = false;
         const originalMsg = pending?.originalMsg || fallbackMsg;
         logMessage({
             msg: originalMsg,
@@ -329,6 +367,11 @@ async function startBot() {
         bot = null;
         botInfo = null;
     }
+
+    for (const pending of pendingMessages.values()) {
+        if (pending.timeout) clearTimeout(pending.timeout);
+    }
+    pendingMessages.clear();
 
     activeToken = token;
     const instance = new TelegramBot(token, { polling: true });
