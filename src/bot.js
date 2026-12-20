@@ -179,7 +179,7 @@ async function handleMessage(msg) {
                 const result = await downloadViaCobalt(mediaUrl);
                 if (!result.ok) {
                     logMessage({ msg, msgType: detectedType, payload: null, webhookName: webhookLabel, status: false, errorMsg: result.error });
-                    return safeSendMessage(msg.chat.id, '❌');
+                    return safeSendMessage(msg.chat.id, result.tooLarge ? `❌ ${result.error}` : '❌');
                 }
                 payload = { files: result.files };
             } else if (settings.MESSAGE_TEXT) {
