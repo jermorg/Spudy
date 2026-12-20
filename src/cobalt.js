@@ -3,26 +3,54 @@ const { getCobaltUrl } = require('./db');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const COBALT_TIMEOUT = 15_000;
+const DOWNLOAD_TIMEOUT = 30_000;
+const MAX_DOWNLOAD_SIZE = 10 * 1024 * 1024;
+
 function resolveCobaltUrl() {
     return getCobaltUrl() || process.env.COBALT_LOCAL_URL || null;
 }
 
+function tooLargeError() {
+    const error = new Error('File too large (limit 10 MB)');
+    error.code = 'FILE_TOO_LARGE';
+    return error;
+}
+
+function isTooLargeResponse(err) {
+    return /maxContentLength/i.test(err?.message || '');
+}
+
+async function downloadBuffer(url, options) {
+    try {
+        const response = await axios.get(url, {
+            responseType: 'arraybuffer',
+            timeout: DOWNLOAD_TIMEOUT,
+            maxContentLength: MAX_DOWNLOAD_SIZE,
+            maxBodyLength: MAX_DOWNLOAD_SIZE,
+            ...options
+        });
+        const buffer = Buffer.from(response.data);
+        if (buffer.length > MAX_DOWNLOAD_SIZE) throw tooLargeError();
+        return buffer;
+    } catch (err) {
+        if (err.code === 'FILE_TOO_LARGE' || isTooLargeResponse(err)) throw tooLargeError();
+        throw err;
+    }
+}
+
 async function downloadAsBuffer(url) {
     if (!url.includes('umbrel.local')) {
-        const response = await axios.get(url, { responseType: 'arraybuffer' });
-        return Buffer.from(response.data);
+        return downloadBuffer(url);
     }
 
     const cobaltUrl = resolveCobaltUrl();
     const targetUrl = new URL(url);
     const cobaltBase = new URL(cobaltUrl);
 
-    const response = await axios.get(`${cobaltBase.origin}${targetUrl.pathname}${targetUrl.search}`, {
-        responseType: 'arraybuffer',
+    return downloadBuffer(`${cobaltBase.origin}${targetUrl.pathname}${targetUrl.search}`, {
         headers: { Host: cobaltBase.hostname }
     });
-
-    return Buffer.from(response.data);
 }
 
 async function downloadViaCobalt(url) {
@@ -45,7 +73,8 @@ async function downloadViaCobalt(url) {
                 { localProcessing: 'preferred', url },
                 {
                   headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-                  validateStatus: (status) => status < 600
+                  validateStatus: (status) => status < 600,
+                  timeout: COBALT_TIMEOUT
                 }
             );
 
@@ -96,6 +125,9 @@ async function downloadViaCobalt(url) {
 
             return { ok: true, files };
         } catch (err) {
+            if (err.code === 'FILE_TOO_LARGE') {
+                return { ok: false, error: err.message, tooLarge: true };
+            }
             lastError = `Cobalt request failed: ${err.code || err.message}`;
             console.error(`[COBALT][❌] Attempt ${attempt + 1} error:`, err.message);
             if (attempt === retryDelays.length - 1) {
