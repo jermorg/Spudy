@@ -3,7 +3,7 @@ const { getBotToken, getConfig, addLog } = require('./db');
 const { downloadViaCobalt } = require('./cobalt');
 const { sendToDiscord } = require('./discord');
 
-const MAX_FILE_SIZE = 10_000_000;
+const MAX_FILE_SIZE = 10 * 1024 * 1024;
 const pendingMessages = new Map();
 
 let bot = null;
@@ -60,9 +60,9 @@ async function getTelegramFileUrl(fileId) {
 
 async function getTelegramMediaUrl(msg) {
     const media = msg.video || msg.video_note || msg.document || (msg.photo ? getBestPhoto(msg.photo) : null);
-    if (!media) return { ok: false, error: 'Media file is too large or unavailable (limit 10 MB)' };
-    if (media.file_size && media.file_size >= MAX_FILE_SIZE) {
-        return { ok: false, error: `File too large: ${formatFileSize(media.file_size)} (limit 10 MB)` };
+    if (!media) return { ok: false, error: `Media file is too large or unavailable (limit ${formatFileSize(MAX_FILE_SIZE)})` };
+    if (media.file_size && media.file_size > MAX_FILE_SIZE) {
+        return { ok: false, error: `File too large: ${formatFileSize(media.file_size)} (limit ${formatFileSize(MAX_FILE_SIZE)})` };
     }
 
     const url = await getTelegramFileUrl(media.file_id);
